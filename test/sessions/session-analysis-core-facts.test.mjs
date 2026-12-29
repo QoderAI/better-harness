@@ -1123,6 +1123,60 @@ test("facts freeze the time boundary and exclude active or home-only sessions be
   assert.deepEqual(prepared.omitted, { activeSessions: 1, homeSessionOnly: 1 });
 });
 
+function budgetEvents(toolName, suffix = "") {
+  return ["index", "cache", "queue", "theme", "sort"].flatMap((name, index) => {
+    const task = { sessionId: name, taskEpisodeKey: name };
+    return [
+      event({ ...task, timestamp: at(index * 2), type: "user", userText: `${toolName} ${name}${suffix}` }),
+      event({ ...task, timestamp: at(index * 2 + 1), toolName, filePath: `src/${name}.js` }),
+    ];
+  });
+}
+
+test("token trimming reports the same diagnostics as selecting the retained portfolio", () => {
+  const events = budgetEvents("Edit", "测".repeat(225));
+  const facts = buildFacts(events);
+  assert.equal(facts.entries.length, 5);
+  assert.equal(facts.omitted.candidateBudget, 0);
+
+  const result = finalize(facts);
+  assert.equal(result.candidates.length, 4);
+  assert.equal(result.populationCoverage.withChanges, 5);
+  assert.equal(result.observationCoverage.withChanges, 4);
+  assert.ok(result.diagnosticFlags.includes("portfolio-truncated"));
+  assert.ok(result.diagnosticFlags.includes("population-portfolio-divergence"));
+  assert.deepEqual(result, finalize(buildFacts(events, { limit: 4 })));
+});
+
+test("byte trimming budgets the updated diagnostics before retaining another candidate", () => {
+  const events = budgetEvents("Edit");
+  const facts = buildFacts(events);
+  const full = finalize(facts);
+  assert.equal(full.candidates.length, 5);
+  assert.equal(full.diagnosticFlags.includes("portfolio-truncated"), false);
+  assert.equal(full.diagnosticFlags.includes("population-portfolio-divergence"), false);
+
+  // The two-candidate portfolio fits exactly with both flags, but not one byte below.
+  const two = finalize(buildFacts(events, { limit: 2 }));
+  const maxBytes = two.cost.serializedBytes - 1;
+  const result = finalize(facts, { maxBytes });
+  assert.equal(result.candidates.length, 1);
+  assert.equal(result.omitted.candidateBudget, 4);
+  assert.ok(result.cost.serializedBytes <= maxBytes);
+  assert.deepEqual(result.diagnosticFlags, two.diagnosticFlags);
+  assert.deepEqual(finalize(facts, { maxBytes: two.cost.serializedBytes }), two);
+});
+
+test("trimming read-only candidates can truncate the portfolio without changing coverage", () => {
+  const facts = buildFacts(budgetEvents("Read"));
+  const maxBytes = finalize(facts).cost.serializedBytes - 1;
+  const result = finalize(facts, { maxBytes });
+  assert.equal(result.candidates.length, 4);
+  assert.deepEqual(result.observationCoverage, result.populationCoverage);
+  assert.ok(result.diagnosticFlags.includes("portfolio-truncated"));
+  assert.equal(result.diagnosticFlags.includes("population-portfolio-divergence"), false);
+});
+
 test("core facts enforce candidate, check, mechanism, cost, and semantic-field budgets", () => {
   const privatePath = "/Users/alice/private-work/src/budget.js";
   const rawSessionId = "session-private-99887766";
