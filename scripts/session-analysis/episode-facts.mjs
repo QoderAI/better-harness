@@ -198,6 +198,7 @@ export function finalizeSessionCoreFacts({
     envelope.observationCoverage = candidateObservationCoverage(envelope.candidates);
     envelope.admissionSupport = candidateAdmissionSupport(envelope.candidates);
     envelope.admission.emittedCandidates = envelope.candidates.length;
+    envelope.diagnosticFlags = diagnosticFlags(envelope);
     if (envelope.debug) {
       const emittedRefs = new Set(envelope.candidates.map((candidate) => candidate.ref));
       envelope.debug.locators = envelope.debug.locators.filter((locator) => emittedRefs.has(locator.ref));
